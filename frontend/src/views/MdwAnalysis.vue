@@ -178,13 +178,14 @@
       <!-- Väntestatistik Tab -->
       <div v-if="activeTab === 'waitStats'" class="table-container">
         <h3>Dominerande väntetyper (senaste 24h)</h3>
+        <p class="wait-stats-note">Vilotider och bakgrundstrådar visas inte. Tiden är summan för alla trådar och kan därför bli mer än 24 timmar.</p>
         <table v-if="waitStatsData.length > 0" class="wait-stats-table">
           <thead>
             <tr>
               <th>Väntetyp</th>
               <th>Total väntetid (ms)</th>
               <th>Väntetid (h:m:s)</th>
-              <th>% av total</th>
+              <th>% av visade</th>
               <th>Info</th>
             </tr>
           </thead>
@@ -371,7 +372,7 @@
               <span class="value">{{ formatNumber(selectedWaitStat?.total_wait_time_ms_delta) }} ms</span>
             </div>
             <div class="detail-row">
-              <span class="label">Andel av total väntetid:</span>
+              <span class="label">Andel av visade väntetider:</span>
               <span class="value">{{ calculatePercentage(selectedWaitStat?.total_wait_time_ms_delta) }}%</span>
             </div>
             <div class="detail-row description">
@@ -520,6 +521,7 @@
 <script>
 import { ref, computed, watch, onMounted, inject } from 'vue';
 import VueApexCharts from 'vue3-apexcharts';
+import { getWaitStatInfo } from '@/data/waitTypes';
  
 export default {
   name: 'MdwAnalysis',
@@ -948,8 +950,9 @@ export default {
     }));
  
     // Wait Stats Functions
+    // bigint kommer som text från API:t, därför Number()
     const totalWaitTime = computed(() => {
-      return waitStatsData.value.reduce((sum, stat) => sum + (stat.total_wait_time_ms_delta || 0), 0);
+      return waitStatsData.value.reduce((sum, stat) => sum + Number(stat.total_wait_time_ms_delta || 0), 0);
     });
  
     const calculatePercentage = (waitTime) => {
@@ -1066,80 +1069,6 @@ export default {
  
       return suggestions;
     });
- 
-    // KUNSKAPSDATABAS FÖR VÄNTETYPER
-    const waitTypeKnowledgeBase = {
-      'CXPACKET': {
-        description: 'Parallella frågor väntar på att synkronisera. Vanligt, men höga värden kan indikera suboptimal parallelism.',
-        recommendation: '• Överväg att justera MAXDOP (max degree of parallelism).\n• Kontrollera om "Cost Threshold for Parallelism" behöver höjas.\n• Analysera om specifika frågor kan optimeras för att undvika onödig parallellism.',
-        links: [
-          { text: 'SQLSkills - CXPACKET', url: 'https://www.sqlskills.com/help/waits/cxpacket/' },
-          { text: 'Brent Ozar - Troubleshooting CXPACKET', url: 'https://www.brentozar.com/archive/2013/08/what-is-the-cxpacket-wait-type-and-how-do-you-reduce-it/' }
-        ],
-        color: '#FF6384'
-      },
-      'PAGEIOLATCH_SH': {
-        description: 'Väntar på att läsa en datasida från disk till minnet (shared latch). Indikerar ofta I/O-flaskhalsar eller minnesbrist.',
-        recommendation: '• Kontrollera disk I/O-prestanda.\n• Överväg att öka serverns minne (buffer pool) för att cacha mer data.\n• Analysera om saknade index orsakar stora tabellskanningar.',
-        links: [
-          { text: 'SQLSkills - PAGEIOLATCH_SH', url: 'https://www.sqlskills.com/help/waits/pageiolatch_sh/' }
-        ],
-        color: '#36A2EB'
-      },
-      'PAGEIOLATCH_EX': {
-        description: 'Väntar på att läsa en datasida från disk till minnet (exclusive latch), ofta relaterat till sid-splittar eller allokering.',
-        recommendation: '• Kontrollera disk I/O-prestanda (särskilt skrivhastighet).\n• Analysera om TempDB behöver optimeras (flera filer).\n• Se över index och fill-factor för att minska sid-splittar.',
-        links: [
-          { text: 'SQLSkills - PAGEIOLATCH_EX', url: 'https://www.sqlskills.com/help/waits/pageiolatch_ex/' }
-        ],
-        color: '#FFCE56'
-      },
-      'WRITELOG': {
-        description: 'Väntar på att transaktionsloggen ska skrivas till disk. Indikerar en flaskhals i I/O-subsystemet för loggfilen.',
-        recommendation: '• Kontrollera transaktionslogg-diskens prestanda.\n• Placera loggfilen på de snabbaste tillgängliga diskarna (SSD).\n• Analysera om transaktioner kan göras mindre eller mer effektiva (batching).',
-        links: [
-          { text: 'SQLSkills - WRITELOG', url: 'https://www.sqlskills.com/help/waits/writelog/' }
-        ],
-        color: '#4BC0C0'
-      },
-      'LCK_M_U': {
-        description: 'Väntar på ett uppdateringslås (Update lock). Indikerar låskonflikter där en process väntar på att en annan ska släppa ett lås.',
-        recommendation: '• Analysera långa transaktioner som håller lås.\n• Överväg att använda Read Committed Snapshot Isolation (RCSI).\n• Optimera frågor för att minska låstid och undvika eskalering.',
-        links: [
-          { text: 'SQLSkills - LCK_M_U', url: 'https://www.sqlskills.com/help/waits/lck_m_u/' }
-        ],
-        color: '#9966FF'
-      },
-      'ASYNC_NETWORK_IO': {
-        description: 'Servern väntar på att klientapplikationen ska bearbeta och hämta resultat. Ofta ett problem i klienten, inte servern ("slow client").',
-        recommendation: '• Kontrollera nätverksprestanda mellan server och klient.\n• Analysera om klientapplikationen hämtar data rad-för-rad (RBAR) istället för i bulk.\n• Begränsa mängden data som skickas om möjligt.',
-        links: [
-          { text: 'Brent Ozar - ASYNC_NETWORK_IO', url: 'https://www.brentozar.com/archive/2011/12/asyncnetworkio-what-it-is-and-what-it-isnt/' }
-        ],
-        color: '#FF9F40'
-      },
-      'QDS_CLEANUP_STALE_QUERIES_TASK_MAIN_LOOP_SLEEP': {
-        description: 'En bakgrundsprocess i Query Store som städar gamla frågor har slutfört sitt arbete och väntar nu på nästa körning.',
-        recommendation: '✅ Detta är normalt och ofarligt systembeteende. Ingen åtgärd krävs.',
-        links: [
-           { text: 'Microsoft Docs - Query Store', url: 'https://learn.microsoft.com/en-us/sql/relational-databases/performance/monitoring-performance-by-using-the-query-store' }
-        ],
-        color: '#27ae60'
-      },
-      'DEFAULT': {
-        description: 'Ingen specifik beskrivning tillgänglig för denna väntetyp.',
-        recommendation: 'Konsultera SQL Server-dokumentation eller en expert för att analysera denna väntetyp.',
-        links: [
-          { text: 'Sök på Microsoft Docs', url: 'https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-views/sys-dm-os-wait-stats-transact-sql' },
-          { text: 'Sök på SQLSkills', url: 'https://www.sqlskills.com/help/waits/' }
-        ],
-        color: '#95a5a6'
-      }
-    };
- 
-    const getWaitStatInfo = (waitType) => {
-      return waitTypeKnowledgeBase[waitType] || waitTypeKnowledgeBase['DEFAULT'];
-    };
  
     // Modal Functions - Wait Stats
     const openWaitStatsModal = (stat) => {
@@ -2238,5 +2167,11 @@ table tbody tr:hover,
  
 #app.dark-theme .all-good-message {
   color: #d1fae5;
+}
+
+.wait-stats-note {
+  margin: 0 0 12px;
+  font-size: 0.9rem;
+  opacity: 0.75;
 }
 </style>

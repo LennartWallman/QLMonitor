@@ -134,6 +134,7 @@ function buildJobAlertEmail({ serverName, environment, job, details = {} }) {
             box-shadow: 0 4px 12px rgba(0,0,0,0.15); 
         }
         .header { 
+            background-color: #1565c0; /* Outlook visar inte färgtoningen */
             background: linear-gradient(135deg, #1e88e5 0%, #1565c0 100%);
             color: white; 
             padding: 30px 20px; 
@@ -239,6 +240,7 @@ function buildJobAlertEmail({ serverName, environment, job, details = {} }) {
         .button { 
             display: inline-block; 
             padding: 14px 32px; 
+            background-color: #1565c0; /* Outlook visar inte färgtoningen */
             background: linear-gradient(135deg, #1e88e5 0%, #1565c0 100%);
             color: white !important; 
             text-decoration: none; 
